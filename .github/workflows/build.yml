@@ -50,9 +50,9 @@ jobs:
         run: |
           make -j$(nproc)
 
-      - name: Upload initramfs image
+      - name: Upload firmware images
         uses: actions/upload-artifact@v4
         with:
-          name: pt952g-openwrt-initramfs
-          path: openwrt/bin/targets/econet/en751221/*initramfs*
+          name: pt952g-openwrt-firmware
+          path: openwrt/bin/targets/econet/en751221/*youhua_pt952g*
           if-no-files-found: error

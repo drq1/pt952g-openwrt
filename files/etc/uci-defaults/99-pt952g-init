@@ -21,6 +21,11 @@ uci commit network
 /etc/init.d/odhcpd stop 2>/dev/null
 /etc/init.d/odhcpd disable 2>/dev/null
 
+# Set timezone to Asia/Shanghai (CST-8)
+uci set system.@system[0].zonename='Asia/Shanghai'
+uci set system.@system[0].timezone='CST-8'
+uci commit system
+
 # Set Argon as default LuCI theme
 uci set luci.main.mediaurlbase='/luci-static/argon'
 uci set luci.main.lang='zh_cn'

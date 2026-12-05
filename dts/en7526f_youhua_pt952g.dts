@@ -60,6 +60,22 @@
 			gpios = <&gpio0 31 GPIO_ACTIVE_LOW>;
 		};
 	};
+
+	virtual_flash {
+		compatible = "mtd-concat";
+		devices = <&rootA &rootB &root2>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "ubi";
+				reg = <0x0 0x0>;
+			};
+		};
+	};
 };
 
 &nand {
@@ -87,25 +103,40 @@
 		partition@80000 {
 			label = "tclinux";
 			reg = <0x80000 0x1400000>;
-			read-only;
+			econet,enable-remap;
+		};
+
+		partition1@80000 {
+			label = "tclinux_kernel";
+			reg = <0x80000 0x400000>;
+			econet,enable-remap;
+		};
+
+		rootA: partition1@480000 {
+			label = "tclinux_rootfs";
+			reg = <0x480000 0x1000000>;
 		};
 
 		partition@1480000 {
-			label = "tclinux_slave";
+			label = "tclinux_alt";
 			reg = <0x1480000 0x1400000>;
-			read-only;
+			econet,enable-remap;
 		};
 
-		partition@2880000 {
-			label = "openjdk";
-			reg = <0x2880000 0x2000000>;
-			read-only;
+		partition1@1480000 {
+			label = "tclinux_alt_kernel";
+			reg = <0x1480000 0x400000>;
+			econet,enable-remap;
 		};
 
-		partition@4880000 {
-			label = "ubifs";
-			reg = <0x4880000 0x9100000>;
-			read-only;
+		rootB: partition1@1880000 {
+			label = "tclinux_alt_rootfs";
+			reg = <0x1880000 0x1000000>;
+		};
+
+		root2: partition@2880000 {
+			label = "common_rootfs";
+			reg = <0x2880000 0xb100000>;
 		};
 
 		partition@de40000 {
@@ -118,23 +149,6 @@
 
 &gmac0 {
 	status = "okay";
-};
-
-&switch0 {
-	ports {
-		port@0 {
-			status = "okay";
-		};
-		port@1 {
-			status = "okay";
-		};
-		port@2 {
-			status = "okay";
-		};
-		port@3 {
-			status = "okay";
-		};
-	};
 };
 
 &pcie0 {
