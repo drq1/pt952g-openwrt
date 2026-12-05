@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 /dts-v1/;
 
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+
 #include "en7526f.dtsi"
 
 / {
@@ -15,6 +19,46 @@
 	chosen {
 		stdout-path = "/serial@1fbf0000:115200";
 		linux,usable-memory-range = <0x00020000 0x0ffe0000>;
+	};
+
+	keys {
+		compatible = "gpio-keys-polled";
+		poll-interval = <100>;
+
+		key-reset {
+			label = "reset";
+			linux,code = <KEY_RESTART>;
+			gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
+		};
+	};
+
+	aliases {
+		led-boot = &led_power_green;
+		led-failsafe = &led_signal_red;
+		led-running = &led_power_green;
+		led-upgrade = &led_registered_green;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led_power_green: led-0 {
+			color = <LED_COLOR_ID_GREEN>;
+			function = LED_FUNCTION_POWER;
+			gpios = <&gpio0 6 GPIO_ACTIVE_LOW>;
+		};
+
+		led_registered_green: led-1 {
+			color = <LED_COLOR_ID_GREEN>;
+			function = LED_FUNCTION_WAN;
+			gpios = <&gpio0 2 GPIO_ACTIVE_LOW>;
+		};
+
+		led_signal_red: led-2 {
+			color = <LED_COLOR_ID_RED>;
+			function = "signal";
+			gpios = <&gpio0 31 GPIO_ACTIVE_LOW>;
+		};
 	};
 };
 
@@ -74,6 +118,23 @@
 
 &gmac0 {
 	status = "okay";
+};
+
+&switch0 {
+	ports {
+		port@0 {
+			status = "okay";
+		};
+		port@1 {
+			status = "okay";
+		};
+		port@2 {
+			status = "okay";
+		};
+		port@3 {
+			status = "okay";
+		};
+	};
 };
 
 &pcie0 {

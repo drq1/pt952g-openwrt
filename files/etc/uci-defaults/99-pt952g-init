@@ -1,12 +1,34 @@
 #!/bin/sh
 
+# Static LAN IP in 192.168.222.x, zero DHCP/RA interference
 uci set network.lan.ipaddr='192.168.222.250'
 uci set network.lan.netmask='255.255.255.0'
 uci set network.lan.gateway='192.168.222.1'
 uci set network.lan.dns='192.168.222.1'
+
+# Ensure all DSA ports (if present) are bridged into br-lan
+for iface in lan0 lan1 lan2 lan3 eth0; do
+	if [ -d "/sys/class/net/$iface" ]; then
+		uci del_list network.@device[0].ports="$iface" 2>/dev/null
+		uci add_list network.@device[0].ports="$iface" 2>/dev/null
+	fi
+done
 uci commit network
 
-uci set dhcp.lan.ignore='1'
-uci commit dhcp
+# Completely disable dnsmasq and odhcpd
+/etc/init.d/dnsmasq stop 2>/dev/null
+/etc/init.d/dnsmasq disable 2>/dev/null
+/etc/init.d/odhcpd stop 2>/dev/null
+/etc/init.d/odhcpd disable 2>/dev/null
+
+# Set Argon as default LuCI theme
+uci set luci.main.mediaurlbase='/luci-static/argon'
+uci set luci.main.lang='zh_cn'
+uci commit luci
+
+# Turn off red signal LED if present
+for led in /sys/class/leds/*signal*; do
+	[ -d "$led" ] && echo none > "$led/trigger" && echo 0 > "$led/brightness"
+done
 
 exit 0

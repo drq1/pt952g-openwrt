@@ -24,11 +24,12 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/openwrt/openwrt.git openwrt
 
-      - name: Update & install feeds
+      - name: Update & install feeds and Argon theme
         working-directory: openwrt
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          git clone --depth 1 https://github.com/jerrykuku/luci-theme-argon.git package/luci-theme-argon
 
       - name: Add Youhua PT952G DTS, profile, and custom files
         run: |
