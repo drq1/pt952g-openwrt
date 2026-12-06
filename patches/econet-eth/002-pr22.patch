@@ -1,0 +1,55 @@
+From 83e0874893a2c1ec3815101f50d8452c57f9f887 Mon Sep 17 00:00:00 2001
+From: Emre Yavuzalp <emreyavuzalp2@gmail.com>
+Date: Sat, 5 Dec 2026 15:27:40 +0300
+Subject: [PATCH] econet-eth: enable TX_IMMEDIATE_DONE on LAN QDMA0 and mask
+ HWF status IRQs
+
+Match the stock EN751221/EN7528 QDMA_LAN configuration (qdma_cfg = 0x1c180075
+without RX_2B_OFFSET): set TX_IMMEDIATE_DONE on QDMA0 and leave CHECK_DONE
+disabled.
+
+Without TX_IMMEDIATE_DONE, packets transmitted via QDMA0 with fport=ETX_FPORT_PPE
+(such as Wi-Fi upstream WHNAT offload) wait indefinitely for a PSE pkt_done
+signal that PPE never returns. After 256 packets hwf_desc_free drops from
+0x100 to 0x000 (all 256 HWF descriptors stuck with fport=4) and QDMA0 TX
+stalls completely.
+
+Also avoid enabling the HWF EMPTY/LOW status bits (IPSC_FWD NO_DSCP/LOW_DSCP)
+as runtime interrupts, matching the vendor interrupt mask.
+
+Verified live on TP-Link Archer C5v (EN751221): qdma_cfg=0x1c180075,
+hwf_desc_free remains 0x100 (0 leaked descriptors) after 196k+ PPE TX frames.
+
+Signed-off-by: Emre Yavuzalp <emreyavuzalp2@gmail.com>
+---
+ econet_qdma.c | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/econet_qdma.c b/econet_qdma.c
+index 240000f..a8c44e0 100644
+--- a/econet_qdma.c
++++ b/econet_qdma.c
+@@ -1055,9 +1055,9 @@ static int en75_init_final(struct en75_qdma *qdma)
+ 				/* RX and TX done */
+ 				en |= (p.type == IPS_DONE);
+ 
+-				/* Running out of resources */
+-				en |= (p.type == IPS_NO_DSCP && p.source != IPSC_TX);
+-				en |= (p.type == IPS_LOW_DSCP && p.source != IPSC_TX);
++				/* Running out of resources (HWF status bits stay masked) */
++				en |= (p.type == IPS_NO_DSCP &&
++				       (p.source == IPSC_RX || p.source == IPSC_DONE));
+ 
+ 				/* Error conditions */
+ 				en |= (p.type == IPS_ERR_COHERENT);
+@@ -1081,7 +1081,9 @@ static int en75_init_final(struct en75_qdma *qdma)
+ 	set_qregs_qcfg_dscp_byte_swap(&qcfg, qdma->soc->dscp_byte_swap);
+ 	set_qregs_qcfg_payload_byte_sw(&qcfg, true);
+ 	set_qregs_qcfg_irq_en(&qcfg, true);
+-	set_qregs_qcfg_check_done(&qcfg, true);
++	if (qdma->id == 0)
++		set_qregs_qcfg_tx_immediate_done(&qcfg, true);
++	set_qregs_qcfg_check_done(&qcfg, false);
+ 	set_qregs_qcfg_tx_wb_done(&qcfg, true);
+ 	set_qregs_qcfg_burst_size(&qcfg, QREGS_QCFG_BURST_SIZE_128_BYTES);
+ 	en75_wreg(qcfg, &qdma->regs->qdma_cfg);

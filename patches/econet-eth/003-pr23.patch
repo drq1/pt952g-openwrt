@@ -1,0 +1,43 @@
+From ad712d68e4c505c76aabe60e29177ee246b6d4a7 Mon Sep 17 00:00:00 2001
+From: Emre Yavuzalp <emreyavuzalp2@gmail.com>
+Date: Sat, 5 Dec 2026 15:27:40 +0300
+Subject: [PATCH] gsw: mt7530: disable EEE on EN751221 and MCM MT7530 GPHYs
+
+Just like EN7528, the EN751221 MCM MT7530 (ID_EN751221_EXT) GPHYs advertise
+EEE, which causes repeated 1 Gbps link flaps, 1G->100M downshifts, and
+dropped DHCP frames with common Realtek GbE link partners (verified live
+with an RTL8153 NIC on TP-Link Archer C5v).
+
+Exclude ID_EN751221 and ID_EN751221_EXT alongside ID_EN7528 so phylink
+leaves lpi_capabilities empty and disables EEE advertisement automatically.
+
+Signed-off-by: Emre Yavuzalp <emreyavuzalp2@gmail.com>
+---
+ gsw/mt7530.c | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/gsw/mt7530.c b/gsw/mt7530.c
+index 5729658..fc3597b 100644
+--- a/gsw/mt7530.c
++++ b/gsw/mt7530.c
+@@ -3614,13 +3614,15 @@ static void mt753x_phylink_get_caps(struct dsa_switch *ds, int port,
+ 
+ 	priv->info->mac_port_get_caps(ds, port, config);
+ 
+-	/* The EN7528 GPHYs report EEE capability, but negotiating EEE with
+-	 * common link partners (e.g. Realtek GbE NICs) results in an unstable
+-	 * link with dropped frames. Leave the LPI capabilities empty so that
+-	 * phylink disables EEE on these PHYs and refuses to enable it from
+-	 * userspace.
++	/* The EN7528 and EN751221/MCM GPHYs report EEE capability, but
++	 * negotiating EEE with common link partners (e.g. Realtek GbE NICs)
++	 * results in an unstable link with flaps, 1G->100M downshifts, and
++	 * dropped frames. Leave the LPI capabilities empty so that phylink
++	 * disables EEE on these PHYs and refuses to enable it from userspace.
+ 	 */
+ 	if (priv->id != ID_EN7528 &&
++	    priv->id != ID_EN751221 &&
++	    priv->id != ID_EN751221_EXT &&
+ 	    config->mac_capabilities & (MAC_100FD | MAC_1000FD)) {
+ 		u32 eeecr;
+ 
