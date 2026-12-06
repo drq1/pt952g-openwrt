@@ -1,0 +1,82 @@
+diff --git a/econet_eth.c b/econet_eth.c
+index 0a61b00..a13a9c7 100644
+--- a/econet_eth.c
++++ b/econet_eth.c
+@@ -230,12 +230,16 @@ static int en75_init_port(struct en75_eth_pvt *eth, struct device_node *np)
+ 	return 0;
+ }
+ 
++static int en75_rx_descs = 1024;
++module_param(en75_rx_descs, int, 0444);
++MODULE_PARM_DESC(en75_rx_descs, "RX descriptors per QDMA ring");
++
+ static void en75_prepare_qdma_cfg(struct en75_qdma_cfg *cfg,
+ 				  const struct en75_soc_data *soc)
+ {
+ 	memset(cfg, 0, sizeof(*cfg));
+ 	for (int i = 0; i < QDMA_NUM_CHAINS; i++)
+-		cfg->num_rx_descs[i] = 128;
++		cfg->num_rx_descs[i] = clamp(en75_rx_descs, 64, 4096);
+ 	for (int i = 0; i < QDMA_NUM_CHAINS; i++)
+ 		cfg->num_tx_descs[i] = 128;
+ 	for (int i = 0; i < QDMA_NUM_TX_DONE; i++)
+diff --git a/econet_qdma.c b/econet_qdma.c
+index a8c44e0..a38c34e 100644
+--- a/econet_qdma.c
++++ b/econet_qdma.c
+@@ -17,6 +17,10 @@
+ #include "qdma_regs.h"
+ #include "econet_eth_pvt.h"
+ 
++static bool en75_threaded = true;
++module_param(en75_threaded, bool, 0444);
++MODULE_PARM_DESC(en75_threaded, "Run the QDMA NAPI instances in kernel threads");
++
+ /* The non-dma part of RX packet descriptor */
+ struct en75_q_rx_ent {
+ 	void				*buf;
+@@ -195,6 +199,8 @@ static void en75_qdma_rx_process_one(struct en75_q_rx *q, u32 cpu_i,
+ 	if (!skb)
+ 		goto return_page;
+ 
++	/* see set_qregs_qcfg_rx_2b_offset() */
++	skb_reserve(skb, NET_IP_ALIGN);
+ 	__skb_put(skb, len);
+ 	skb_mark_for_recycle(skb);
+ 	skb->ip_summed = CHECKSUM_UNNECESSARY;
+@@ -610,8 +616,16 @@ static int en75_poll_tx_complete(struct napi_struct *napi, int budget)
+ 	 * was stopped on ring-full stopped forever: no completion ever maps
+ 	 * to it, so the flows hashed there stall permanently. Wake them all;
+ 	 * en75_dev_xmit re-stops queues while the ring is still full. */
+-	if (wake_dev)
+-		netif_tx_wake_all_queues(wake_dev);
++	if (wake_dev) {
++		unsigned int i;
++
++		for (i = 0; i < wake_dev->num_tx_queues; i++) {
++			struct netdev_queue *txq = netdev_get_tx_queue(wake_dev, i);
++
++			if (netif_tx_queue_stopped(txq))
++				netif_tx_wake_queue(txq);
++		}
++	}
+ 
+ 	if (done < budget && napi_complete(napi)) {
+ 		union en75_irq_purpose purpose = IRQ_PURPOSE(DONE, TX, id);
+@@ -1086,6 +1100,7 @@ static int en75_init_final(struct en75_qdma *qdma)
+ 	set_qregs_qcfg_check_done(&qcfg, false);
+ 	set_qregs_qcfg_tx_wb_done(&qcfg, true);
+ 	set_qregs_qcfg_burst_size(&qcfg, QREGS_QCFG_BURST_SIZE_128_BYTES);
++	set_qregs_qcfg_rx_2b_offset(&qcfg, NET_IP_ALIGN == 2);
+ 	en75_wreg(qcfg, &qdma->regs->qdma_cfg);
+ 
+ 	en75_wreg(0U, &qdma->regs->tx_int_delay);
+@@ -1340,7 +1355,7 @@ struct en75_qdma *en75_qdma_new(struct en75_eth *eth,
+ 	if (!qdma->napi_dev)
+ 		return ERR_PTR(-ENOMEM);
+ 
+-	qdma->napi_dev->threaded = true;
++	qdma->napi_dev->threaded = en75_threaded;
+ 	snprintf(qdma->napi_dev->name, sizeof qdma->napi_dev->name, "qdma%d_eth", id);
+ 
+ 	err = en75_init(eth->dev, qdma, irqs, num_irqs);

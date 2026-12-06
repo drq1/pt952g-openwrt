@@ -35,6 +35,8 @@ jobs:
         run: |
           cp dts/en7526f_youhua_pt952g.dts openwrt/target/linux/econet/dts/
           cat device_snippet.mk >> openwrt/target/linux/econet/image/en751221.mk
+          git -C openwrt apply ../patches/openwrt/pr26744.patch
+          sed -i 's/chinamobile,gs3101|\\/youhua,pt952g|\\\n\tchinamobile,gs3101|\\/' openwrt/target/linux/econet/base-files/lib/upgrade/platform.sh
           sed -i 's/^PKG_SOURCE_VERSION:=.*/PKG_SOURCE_VERSION:=b0c6ac305ba0f9c4c2307c877022717213340d1a/' openwrt/package/kernel/econet-eth/Makefile
           sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/' openwrt/package/kernel/econet-eth/Makefile
           mkdir -p openwrt/package/kernel/econet-eth/patches
