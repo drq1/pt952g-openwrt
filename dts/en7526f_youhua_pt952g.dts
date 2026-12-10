@@ -151,6 +151,26 @@
 	status = "okay";
 };
 
+&fsw_port1 {
+	status = "okay";
+	label = "lan1";
+};
+
+&fsw_port2 {
+	status = "okay";
+	label = "lan2";
+};
+
+&fsw_port3 {
+	status = "okay";
+	label = "lan3";
+};
+
+&fsw_port4 {
+	status = "okay";
+	label = "lan4";
+};
+
 &pcie0 {
 	status = "okay";
 };
