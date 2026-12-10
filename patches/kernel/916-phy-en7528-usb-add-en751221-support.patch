@@ -1,0 +1,173 @@
+From: PT952G OpenWrt <noreply@localhost>
+Subject: phy: en7528-usb: add EN751221/EN7526F USB PHY support
+
+--- a/drivers/phy/phy-en7528-usb.c
++++ b/drivers/phy/phy-en7528-usb.c
+@@ -11,6 +11,7 @@
+ #include <linux/bitfield.h>
+ #include <linux/math.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/phy/phy.h>
+ #include <linux/platform_device.h>
+ #include <linux/regmap.h>
+@@ -27,6 +28,8 @@
+ /* U2 PHY port bases */
+ #define EN7528_USB_PHY_U2_P0_BASE		0x300
+ #define EN7528_USB_PHY_U2_P1_BASE		0x1300
++#define EN751221_USB_PHY_U2_P0_BASE		0x800
++#define EN751221_USB_PHY_U2_P1_BASE		0x1000
+ #define EN7528_USB_PHY_NUM_U2_PORTS		2
+ 
+ /* U2 PHY register offsets (relative to port base) */
+@@ -35,10 +38,25 @@
+ #define   EN7528_USB_PHY_HSTX_SRCTRL		GENMASK(18, 16)
+ #define EN7528_USB_PHY_ACR3			0x1c
+ #define EN7528_USB_PHY_ACR3_ENABLE		0xC0240000
++#define EN751221_USB_PHY_P0_ACR3_ENABLE		0xC0240008
++#define EN751221_USB_PHY_MAC_CTRL		0x64
++#define   EN751221_USB_PHY_MAC_CTRL_MASK	GENMASK(19, 18)
++#define   EN751221_USB_PHY_MAC_CTRL_VAL		BIT(18)
+ 
+ /* U3 PHYA registers (base at +0xb00) */
+ #define EN7528_USB_PHY_U3_PHYA_REG11		0xb2c
+ #define   EN7528_USB_PHY_RX_IMPSEL		GENMASK(13, 12)
++
++/* EN751221 U3/U2 shared PHY registers */
++#define EN751221_USB_PHY_REG_90C		0x90c
++#define   EN751221_USB_PHY_REG_90C_MASK		GENMASK(21, 16)
++#define   EN751221_USB_PHY_REG_90C_VAL		0x340000
++#define EN751221_USB_PHY_REG_A28		0xa28
++#define   EN751221_USB_PHY_REG_A28_MASK		GENMASK(17, 9)
++#define   EN751221_USB_PHY_REG_A28_VAL		0x2000
++#define EN751221_USB_PHY_REG_A2C		0xa2c
++#define   EN751221_USB_PHY_REG_A2C_MASK		GENMASK(8, 0)
++#define   EN751221_USB_PHY_REG_A2C_VAL		0x10
+ 
+ #define EN7528_USB_PHY_FM_DET_CYCLE_CNT		1024
+ #define EN7528_USB_PHY_REF_CK			20	/* MHz */
+@@ -49,9 +67,25 @@
+ #define EN7528_USB_PHY_FREQDET_SLEEP		1000	/* 1ms */
+ #define EN7528_USB_PHY_FREQDET_TIMEOUT		(EN7528_USB_PHY_FREQDET_SLEEP * 10)
+ 
+-static const unsigned int en7528_u2_port_bases[EN7528_USB_PHY_NUM_U2_PORTS] = {
+-	EN7528_USB_PHY_U2_P0_BASE,
+-	EN7528_USB_PHY_U2_P1_BASE,
++struct en7528_usb_phy_soc_data {
++	unsigned int u2_bases[EN7528_USB_PHY_NUM_U2_PORTS];
++	u32 acr3_enable[EN7528_USB_PHY_NUM_U2_PORTS];
++	bool has_u3_phya;
++	bool has_en751221_tune;
++	bool skip_request_region;
++};
++
++static const struct en7528_usb_phy_soc_data en7528_soc_data = {
++	.u2_bases = { EN7528_USB_PHY_U2_P0_BASE, EN7528_USB_PHY_U2_P1_BASE },
++	.acr3_enable = { EN7528_USB_PHY_ACR3_ENABLE, EN7528_USB_PHY_ACR3_ENABLE },
++	.has_u3_phya = true,
++};
++
++static const struct en7528_usb_phy_soc_data en751221_soc_data = {
++	.u2_bases = { EN751221_USB_PHY_U2_P0_BASE, EN751221_USB_PHY_U2_P1_BASE },
++	.acr3_enable = { EN751221_USB_PHY_P0_ACR3_ENABLE, EN7528_USB_PHY_ACR3_ENABLE },
++	.has_en751221_tune = true,
++	.skip_request_region = true,
+ };
+ 
+ struct en7528_usb_phy_instance {
+@@ -69,6 +103,7 @@
+ struct en7528_usb_phy_priv {
+ 	struct device *dev;
+ 	struct regmap *regmap;
++	const struct en7528_usb_phy_soc_data *soc;
+ 
+ 	struct en7528_usb_phy_instance *phys[EN7528_PHY_USB_MAX];
+ };
+@@ -155,15 +190,33 @@
+ 		/* Enable both U2 PHY ports before calibration */
+ 		for (i = 0; i < EN7528_USB_PHY_NUM_U2_PORTS; i++)
+ 			regmap_write(priv->regmap,
+-				     en7528_u2_port_bases[i] + EN7528_USB_PHY_ACR3,
+-				     EN7528_USB_PHY_ACR3_ENABLE);
++				     priv->soc->u2_bases[i] + EN7528_USB_PHY_ACR3,
++				     priv->soc->acr3_enable[i]);
+ 		break;
+ 	case PHY_TYPE_USB3:
+-		/* Combo PHY Rx R mean value too high, tune -5 Ohm */
+-		regmap_update_bits(priv->regmap,
+-				   EN7528_USB_PHY_U3_PHYA_REG11,
+-				   EN7528_USB_PHY_RX_IMPSEL,
+-				   FIELD_PREP(EN7528_USB_PHY_RX_IMPSEL, 0x1));
++		if (priv->soc->has_u3_phya) {
++			/* Combo PHY Rx R mean value too high, tune -5 Ohm */
++			regmap_update_bits(priv->regmap,
++					   EN7528_USB_PHY_U3_PHYA_REG11,
++					   EN7528_USB_PHY_RX_IMPSEL,
++					   FIELD_PREP(EN7528_USB_PHY_RX_IMPSEL, 0x1));
++		}
++		if (priv->soc->has_en751221_tune) {
++			regmap_update_bits(priv->regmap, EN751221_USB_PHY_REG_A28,
++					   EN751221_USB_PHY_REG_A28_MASK,
++					   EN751221_USB_PHY_REG_A28_VAL);
++			regmap_update_bits(priv->regmap, EN751221_USB_PHY_REG_A2C,
++					   EN751221_USB_PHY_REG_A2C_MASK,
++					   EN751221_USB_PHY_REG_A2C_VAL);
++			regmap_update_bits(priv->regmap, EN751221_USB_PHY_REG_90C,
++					   EN751221_USB_PHY_REG_90C_MASK,
++					   EN751221_USB_PHY_REG_90C_VAL);
++			for (i = 0; i < EN7528_USB_PHY_NUM_U2_PORTS; i++)
++				regmap_update_bits(priv->regmap,
++						   priv->soc->u2_bases[i] + EN751221_USB_PHY_MAC_CTRL,
++						   EN751221_USB_PHY_MAC_CTRL_MASK,
++						   EN751221_USB_PHY_MAC_CTRL_VAL);
++		}
+ 		break;
+ 	default:
+ 		return -EINVAL;
+@@ -184,7 +237,7 @@
+ 	/* Calibrate slew rate for both U2 PHY ports */
+ 	for (i = 0; i < EN7528_USB_PHY_NUM_U2_PORTS; i++)
+ 		en7528_usb_phy_slew_rate_calibration(priv, i,
+-						     en7528_u2_port_bases[i]);
++						     priv->soc->u2_bases[i]);
+ 
+ 	return 0;
+ }
+@@ -248,10 +301,23 @@
+ 		return -ENOMEM;
+ 
+ 	priv->dev = dev;
+-
+-	base = devm_platform_ioremap_resource(pdev, 0);
+-	if (IS_ERR(base))
+-		return PTR_ERR(base);
++	priv->soc = of_device_get_match_data(dev);
++	if (!priv->soc)
++		return -EINVAL;
++
++	if (priv->soc->skip_request_region) {
++		struct resource *res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++
++		if (!res)
++			return -EINVAL;
++		base = devm_ioremap(dev, res->start, resource_size(res));
++		if (!base)
++			return -ENOMEM;
++	} else {
++		base = devm_platform_ioremap_resource(pdev, 0);
++		if (IS_ERR(base))
++			return PTR_ERR(base);
++	}
+ 
+ 	priv->regmap = devm_regmap_init_mmio(dev, base,
+ 					     &en7528_usb_phy_regmap_config);
+@@ -297,7 +363,8 @@
+ }
+ 
+ static const struct of_device_id en7528_usb_phy_match[] = {
+-	{ .compatible = "econet,en7528-usb-phy" },
++	{ .compatible = "econet,en7528-usb-phy", .data = &en7528_soc_data },
++	{ .compatible = "econet,en751221-usb-phy", .data = &en751221_soc_data },
+ 	{ },
+ };
+ MODULE_DEVICE_TABLE(of, en7528_usb_phy_match);
