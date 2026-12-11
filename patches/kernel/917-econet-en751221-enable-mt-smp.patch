@@ -66,6 +66,18 @@ Subject: econet: backport EN751221 MIPS MT SMP (dual-VPE) & intc IPI support
  	register_up_smp_ops();
  }
  
+@@ -80,6 +119,11 @@
+ void __init arch_init_irq(void)
+ {
+ 	irqchip_init();
++#ifdef CONFIG_MIPS_MT_SMP
++	if (cpu_has_veic)
++		write_c0_status((read_c0_status() & ~ST0_IM) |
++			(STATUSF_IP0 | STATUSF_IP1));
++#endif
+ }
+ 
+ /* 5. Timers */
 --- a/drivers/irqchip/irq-econet-en751221.c
 +++ b/drivers/irqchip/irq-econet-en751221.c
 @@ -30,6 +30,8 @@
