@@ -198,3 +198,15 @@
 	mediatek,u2p-dis-msk = <0x0>;
 	mediatek,u3p-dis-msk = <0x0>;
 };
+
+&cpus {
+	cpu@1 {
+		device_type = "cpu";
+		compatible = "mips,mips34Kc";
+		reg = <1>;
+	};
+};
+
+&intc {
+	econet,cpu-interrupt-map = <7 0>, <8 1>;
+};
