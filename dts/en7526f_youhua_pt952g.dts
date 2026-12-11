@@ -158,6 +158,10 @@
 	status = "okay";
 };
 
+&fsw_phy0 {
+	status = "okay";
+};
+
 &fsw_port1 {
 	status = "okay";
 	label = "lan1";
@@ -191,4 +195,6 @@
 
 &usb {
 	phys = <&usb_phy PHY_TYPE_USB2>, <&usb_phy PHY_TYPE_USB3>;
+	mediatek,u2p-dis-msk = <0x0>;
+	mediatek,u3p-dis-msk = <0x0>;
 };
